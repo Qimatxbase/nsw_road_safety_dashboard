@@ -1,7 +1,7 @@
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-from utils import format_int
+from utils import LGA_COL, format_int
 
 
 def render_decision_summary_tab(
@@ -14,6 +14,10 @@ def render_decision_summary_tab(
     )
 
     total_crashes = len(filtered_df)
+    if not total_crashes:
+        st.info("No crash records match these filters. Broaden the selection before forming a recommendation.")
+        return
+
     estimated_prevented = int(total_crashes * scenario_reduction / 100)
     remaining_crashes = total_crashes - estimated_prevented
 
@@ -22,45 +26,72 @@ def render_decision_summary_tab(
     s1.metric("Current crash load", format_int(total_crashes))
 
     s2.metric(
-        f"Estimated prevented / improved ({scenario_reduction}%)",
+        f"Assumed reduction ({scenario_reduction}%)",
         format_int(estimated_prevented),
     )
 
-    s3.metric("Projected remaining", format_int(remaining_crashes))
+    s3.metric("Remaining under assumption", format_int(remaining_crashes))
 
     st.markdown(
         f"""
         <div class="action-box">
         <h3>What-if scenario interpretation</h3>
-        A <b>{scenario_reduction}%</b> improvement scenario is useful as an ambitious target for hotspot-based intervention.
-        It should not be read only as “fewer crashes”. It can also represent a broader road-network benefit:
-        safer intersections, better signal timing, smoother travel flow, fewer disruption points, and more reliable routes for drivers,
-        buses, pedestrians, and school-zone users.
-        <br><br>
-        Under the current filters, this scenario suggests approximately <b>{estimated_prevented:,}</b> crashes or disruption events could be prevented or reduced,
-        leaving around <b>{remaining_crashes:,}</b> remaining incidents in the selected view.
+        Applying an assumed <b>{scenario_reduction}%</b> reduction to <b>{total_crashes:,}</b> selected records gives
+        <b>{estimated_prevented:,}</b> fewer crashes and <b>{remaining_crashes:,}</b> remaining, using whole crash counts.
+        These values illustrate an assumed reduction. Evaluation against matched traffic and crash data
+        would be needed to estimate an actual treatment effect.
         </div>
         """,
         unsafe_allow_html=True,
     )
-    st.markdown(
-        """
-        <div class="insight-box">
-        <b>Suggested call to action:</b> Prioritise the LGAs and time windows where crash volume,
-        casualty rate, school-zone exposure, and repeated temporal concentration overlap.
-        Due to dashboards, it supports decision-making for safer and more efficient movement across NSW roads.
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    if 0 < total_crashes * scenario_reduction / 100 < 1:
+        st.caption("The assumed reduction is below one whole crash, so this small selection displays zero.")
 
-    # stimulation
-    st.set_page_config(layout="wide")
+    st.markdown("#### Example: from evidence to the next test")
+    area_df = filtered_df
+    area_label = "the current selection"
+    if LGA_COL in filtered_df.columns:
+        area_counts = filtered_df[LGA_COL].dropna().value_counts()
+        if not area_counts.empty:
+            area_label = str(area_counts.index[0])
+            area_df = filtered_df[filtered_df[LGA_COL] == area_counts.index[0]]
 
-    st.header("Interactive Forensic Simulator")
+    evidence = f"{area_label} contains {len(area_df):,} of {total_crashes:,} selected crashes."
+    if "time_band" in area_df.columns:
+        known_bands = area_df["time_band"].dropna()
+        known_bands = known_bands[known_bands != "Unknown"]
+        band_counts = known_bands.value_counts()
+    else:
+        band_counts = pd.Series(dtype="int64")
+
+    if not band_counts.empty:
+        band = str(band_counts.index[0])
+        evidence += f" Of these, {int(band_counts.iloc[0]):,} occurred in {band}."
+        if len(band_counts) > 1:
+            hypothesis = f"The crash rate per vehicle movement may be higher in this time band within {area_label}."
+            next_test = (
+                f"Match traffic volumes to the same dates and time bands in {area_label}, then compare "
+                "crashes per vehicle movement before considering a response focused on that window."
+            )
+        else:
+            hypothesis = "The apparent concentration may reflect a narrow selection. Only one known time band is represented."
+            next_test = (
+                "Expand the time selection, then compare crashes per vehicle movement across matched periods "
+                "using traffic-volume data."
+            )
+    else:
+        hypothesis = "Traffic exposure may explain the recorded volume in this area."
+        next_test = "Check missing time/location values and obtain comparable traffic counts before ranking risk or choosing a treatment."
+
+    st.markdown(f"**Observed:** {evidence}")
+    st.markdown(f"**Hypothesis to test:** {hypothesis}")
+    st.markdown(f"**Recommended next test:** {next_test}")
+
+    st.header("Interactive road-layout illustration")
     st.markdown("""
-    **The 2024 Undivided Road Hazard:**
-    Use the controls below to observe the baseline crash mechanics. Then, toggle the **Concrete Median** to prove how infrastructure directly mitigates the fatality.
+    Play the animation, then toggle the **Concrete Median** to compare the scripted paths.
+    The animation uses fixed, scripted paths and outcomes. Engineering analysis and evaluation data
+    are needed to assess a real treatment.
     """)
 
     # The HTML, CSS, and JavaScript for the interactive simulator
@@ -86,12 +117,14 @@ def render_decision_summary_tab(
     }
     button { 
         padding: 10px 20px; cursor: pointer; font-weight: bold; 
-        border-radius: 4px; border: none; font-size: 14px;
+        border-radius: 4px; border: none; font-size: 16px;
+        color: white;
     }
-    #playBtn { background: #4CAF50; color: white; }
-    #playBtn:hover { background: #45a049; }
-    #resetBtn { background: #f44336; color: white; }
-    #resetBtn:hover { background: #da190b; }
+    button:focus-visible { outline: 3px solid #facc15; outline-offset: 3px; }
+    #playBtn { background: #166534; }
+    #playBtn:hover { background: #14532d; }
+    #resetBtn { background: #991b1b; }
+    #resetBtn:hover { background: #7f1d1d; }
     .toggle-container { 
         display: flex; align-items: center; gap: 8px; 
         font-weight: bold; font-size: 16px;
@@ -105,7 +138,7 @@ def render_decision_summary_tab(
         <button id="resetBtn">↻ Reset</button>
         <div class="toggle-container">
         <input type="checkbox" id="medianToggle">
-        <label for="medianToggle" style="color:#FFD700;">Install Concrete Median</label>
+        <label for="medianToggle" style="color:#FFD700;">Show Concrete Median</label>
         </div>
     </div>
     
@@ -223,10 +256,10 @@ def render_decision_summary_tab(
         ctx.arc(345, 300, 45, 0, Math.PI*2);
         ctx.fill();
         
-        ctx.fillStyle = '#FF4136';
+        ctx.fillStyle = '#fecaca';
         ctx.font = 'bold 20px sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText("FATAL IMPACT", 210, 310);
+        ctx.fillText("ILLUSTRATED IMPACT", 210, 310);
         }
     }
     
@@ -243,8 +276,8 @@ def render_decision_summary_tab(
         if(medianInstalled && van.x + 35 >= 190 && van.y > 100) {
         van.vx = -1.5; // Deflect back into lane
         van.color = '#ff857f'; // Show scrape
-        eventMessage = "Barrier Deflection: Fatality Prevented";
-        messageColor = "#4CAF50"; // Green success text
+        eventMessage = "Illustration: barrier redirects the van";
+        messageColor = "#86efac";
         }
         
         // Sedan Physics
@@ -260,7 +293,7 @@ def render_decision_summary_tab(
             sedan.swerving = true;
             sedan.vx = 4; // Sharp swerve to the right
             eventMessage = "Event 1: Angle Threat triggers evasive swerve";
-            messageColor = "#FFDC00"; // Yellow warning text
+            messageColor = "#fde68a";
         }
         
         // Sedan hits the utility pole
@@ -272,7 +305,7 @@ def render_decision_summary_tab(
             van.vx = 0;
             van.vy = 0;
             eventMessage = "Event 2: No Clear Zone available.";
-            messageColor = "#FF4136"; // Red fatal text
+            messageColor = "#fca5a5";
             isPlaying = false;
         }
         }
@@ -281,8 +314,8 @@ def render_decision_summary_tab(
         if(sedan.y < -100 || van.y > 700) {
             isPlaying = false;
             if(medianInstalled) {
-                eventMessage = "Scenario Complete: Both drivers survive.";
-                messageColor = "#4CAF50";
+                eventMessage = "Illustrative scenario complete.";
+                messageColor = "#86efac";
             }
         }
     }

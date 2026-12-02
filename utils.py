@@ -243,7 +243,7 @@ def add_engineered_fields(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
-def load_data() -> pd.DataFrame:
+def load_data(*, export_filtered: bool = True) -> pd.DataFrame:
     """
     Load clean CSV, keep 2024 onward, and add engineered fields.
     This function is intentionally not decorated with st.cache_data so that
@@ -270,97 +270,53 @@ def load_data() -> pd.DataFrame:
 
     df = add_engineered_fields(df)
 
-    try:
-        os.makedirs(os.path.dirname(FILTERED_OUTPUT_PATH), exist_ok=True)
-        df.to_csv(FILTERED_OUTPUT_PATH, index=False)
-    except Exception:
-        pass
+    if export_filtered:
+        try:
+            os.makedirs(os.path.dirname(FILTERED_OUTPUT_PATH), exist_ok=True)
+            df.to_csv(FILTERED_OUTPUT_PATH, index=False)
+        except OSError:
+            pass
 
     return df
 
 
+FILTER_FIELDS = (
+    (MONTH_COL, "Month"),
+    (LGA_COL, "LGA / Area"),
+    (SEVERITY_COL, "Crash outcome"),
+    (SCHOOL_ZONE_LOCATION_COL, "School zone location"),
+    (SPEED_COL, "Speed limit"),
+)
+
+
+def clear_sidebar_filters() -> None:
+    for field, _ in FILTER_FIELDS:
+        st.session_state.pop(f"crash_filter_{field}", None)
+
+
 def apply_sidebar_filters(df: pd.DataFrame) -> Tuple[pd.DataFrame, int]:
-    """
-    Apply dashboard filters and return:
-    1. filtered dataframe
-    2. selected what-if scenario reduction percentage
-    """
+    """Intersect independent filters. Return the selection and a fixed scenario value."""
     st.sidebar.markdown("## 🔎 Filters")
-    st.sidebar.caption("Dataset is already filtered to 2024 onward.")
+    st.sidebar.caption("Showing crashes from 2024 onward. An empty filter includes all values.")
+    st.sidebar.button("Reset filters", on_click=clear_sidebar_filters)
 
-    filtered_df = df.copy()
-
-    if MONTH_COL in filtered_df.columns:
-        selected_months = st.sidebar.multiselect(
-            "Month",
-            options=MONTH_ORDER,
-            default=MONTH_ORDER,
-        )
-
-        filtered_df = filtered_df[filtered_df[MONTH_COL].isin(selected_months)]
-
-    if LGA_COL in filtered_df.columns:
-        lga_options = sorted(filtered_df[LGA_COL].dropna().astype(str).unique())
-
-        selected_lgas = st.sidebar.multiselect(
-            "LGA / Area",
-            options=lga_options,
-            default=[],
-        )
-
-        if selected_lgas:
-            filtered_df = filtered_df[
-                filtered_df[LGA_COL].astype(str).isin(selected_lgas)
+    matches = pd.Series(True, index=df.index)
+    for field, label in FILTER_FIELDS:
+        if field not in df.columns:
+            continue
+        values = df[field].astype("string")
+        options = sorted(values.dropna().unique())
+        if field == MONTH_COL:
+            options = [month for month in MONTH_ORDER if month in options] + [
+                value for value in options if value not in MONTH_ORDER
             ]
+        selected = st.sidebar.multiselect(label, options, key=f"crash_filter_{field}")
+        if selected:
+            matches &= values.isin(selected)
 
-    if SEVERITY_COL in filtered_df.columns:
-        severity_options = sorted(
-            filtered_df[SEVERITY_COL].dropna().astype(str).unique()
-        )
-
-        selected_severity = st.sidebar.multiselect(
-            "Crash outcome",
-            options=severity_options,
-            default=severity_options,
-        )
-
-        filtered_df = filtered_df[
-            filtered_df[SEVERITY_COL].astype(str).isin(selected_severity)
-        ]
-
-    if SCHOOL_ZONE_LOCATION_COL in filtered_df.columns:
-        school_options = sorted(
-            filtered_df[SCHOOL_ZONE_LOCATION_COL].dropna().astype(str).unique()
-        )
-
-        selected_school = st.sidebar.multiselect(
-            "School zone location",
-            options=school_options,
-            default=school_options,
-        )
-
-        filtered_df = filtered_df[
-            filtered_df[SCHOOL_ZONE_LOCATION_COL].astype(str).isin(selected_school)
-        ]
-
-    if SPEED_COL in filtered_df.columns:
-        speed_options = sorted(filtered_df[SPEED_COL].dropna().astype(str).unique())
-
-        selected_speed = st.sidebar.multiselect(
-            "Speed limit",
-            options=speed_options,
-            default=[],
-        )
-
-        if selected_speed:
-            filtered_df = filtered_df[
-                filtered_df[SPEED_COL].astype(str).isin(selected_speed)
-            ]
-
-    st.sidebar.markdown("---")
-
-    scenario_reduction = 20
-    return filtered_df, scenario_reduction
+    filtered = df.loc[matches]
+    st.sidebar.caption(f"{len(filtered):,} of {len(df):,} crash records shown")
+    return filtered, 20
 
 
 def format_int(value) -> str:
@@ -392,7 +348,7 @@ def make_condition_summary(
     col: str,
     min_records: int = 20,
 ) -> pd.DataFrame:
-    temp = df.copy()
+    temp = df[[col, "is_fatal", "is_casualty"]].copy()
     temp[col] = temp[col].fillna("Unknown").astype(str)
 
     summary = (
@@ -422,10 +378,6 @@ def render_css() -> None:
     st.markdown(
         """
         <style>
-        .main {
-            background-color: #0E1117;
-        }
-
         .section-title {
             font-size: 30px;
             font-weight: 800;
@@ -433,35 +385,32 @@ def render_css() -> None:
             margin-bottom: 8px;
         }
 
-        .insight-box {
-            background-color: #111827;
+        .insight-box, .action-box, .warning-box {
+            color: #f8fafc;
             padding: 16px;
-            border-left: 6px solid #ef4444;
+            border-left: 6px solid;
             border-radius: 12px;
             margin-top: 10px;
             margin-bottom: 18px;
+        }
+
+        .insight-box {
+            background-color: #111827;
+            border-color: #ef4444;
         }
 
         .action-box {
             background-color: #102a1f;
-            padding: 16px;
-            border-left: 6px solid #22c55e;
-            border-radius: 12px;
-            margin-top: 10px;
-            margin-bottom: 18px;
+            border-color: #22c55e;
         }
 
         .warning-box {
             background-color: #2b1d12;
-            padding: 16px;
-            border-left: 6px solid #f59e0b;
-            border-radius: 12px;
-            margin-top: 10px;
-            margin-bottom: 18px;
+            border-color: #f59e0b;
         }
 
         .small-caption {
-            color: #9ca3af;
+            color: inherit;
             font-size: 14px;
         }
         </style>

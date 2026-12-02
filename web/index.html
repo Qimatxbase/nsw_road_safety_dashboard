@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NSW Crash Risk Intelligence Dashboard</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@stlite/browser@0.85.1/build/stlite.css" />
+    <style>html,body,#root{margin:0;min-height:100%;}#boot{padding:2rem;font:16px system-ui,sans-serif;}</style>
+  </head>
+  <body>
+    <div id="root"><p id="boot" role="status">Loading the NSW dashboard…</p></div>
+    <noscript>Enable JavaScript to open the interactive dashboard.</noscript>
+    <script type="module">
+      const root = document.getElementById("root");
+      const names = [
+        "app.py", "utils.py", "tabs/__init__.py", "tabs/overview.py",
+        "tabs/hotspots.py", "tabs/time_risk.py", "tabs/external_conditions.py",
+        "tabs/decision_summary.py", "data/nsw_crash_data_clean.csv"
+      ];
+      const files = Object.fromEntries(names.map(name => [name, { url: new URL(name, document.baseURI).href }]));
+
+      try {
+        const { mount } = await import("https://cdn.jsdelivr.net/npm/@stlite/browser@0.85.1/build/stlite.js");
+        mount({
+          entrypoint: "app.py",
+          requirements: ["pandas", "numpy", "plotly>=5.24,<8"],
+          files,
+          streamlitConfig: { "client.toolbarMode": "viewer" }
+        }, root);
+      } catch (error) {
+        root.textContent = "The dashboard could not load. Refresh the page to try again.";
+        console.error(error);
+      }
+    </script>
+  </body>
+</html>

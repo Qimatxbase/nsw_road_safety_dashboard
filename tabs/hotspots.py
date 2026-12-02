@@ -70,7 +70,7 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
     lga_summary = build_lga_summary(filtered_df)
 
     if lga_summary.empty:
-        st.info("No records after filters.")
+        st.info("No LGA records match these filters. Broaden the selection to compare areas.")
         return
 
     top_n = st.slider("Number of hotspot LGAs to show", 5, 30, 15, 5)
@@ -98,6 +98,14 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
         )
 
         st.plotly_chart(fig_lga, use_container_width=True)
+        st.caption(
+            f"Showing {len(top_lga_summary)} of {len(lga_summary)} represented LGAs. "
+            + (
+                "Only one area is represented. Select more LGAs to compare areas."
+                if len(lga_summary) == 1
+                else "Recorded counts can guide further investigation. Comparing risk requires traffic volumes."
+            )
+        )
 
     with c2:
         top_lga = top_lga_summary.iloc[0][LGA_COL]
@@ -110,8 +118,7 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
             <b>Highest hotspot:</b> {top_lga}<br>
             <b>Total crashes:</b> {top_value:,}<br>
             <b>School-zone crashes:</b> {top_school:,}<br><br>
-            This area should be reviewed first for road design, speed limit, enforcement, signal timing,
-            and school-zone safety checks.
+            Check traffic volumes, crash severity and local road context before choosing an intervention.
             </div>
             """,
             unsafe_allow_html=True,
@@ -123,6 +130,10 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
         top_lga_summary,
         use_container_width=True,
         hide_index=True,
+    )
+    st.caption(
+        "Casualty and school-zone percentages use each LGA’s recorded crashes as the denominator. "
+        "Risk per trip requires additional traffic data."
     )
 
     st.markdown("#### Inspect one hotspot area")
@@ -159,6 +170,7 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
         ]
 
         map_df = inspect_df.dropna(subset=[LAT_COL, LON_COL]).copy()
+        valid_coordinates = len(map_df)
 
         if len(map_df) > 3000:
             map_df = map_df.sample(3000, random_state=42)
@@ -187,6 +199,20 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
             )
 
             st.plotly_chart(fig_map, use_container_width=True)
+            if len(map_df) == 1:
+                st.caption("One crash has usable coordinates. A wider sample is needed to compare spatial patterns.")
+            elif valid_coordinates > len(map_df):
+                st.caption(
+                    f"Showing a reproducible sample of {len(map_df):,} from {valid_coordinates:,} located crashes "
+                    f"in {inspect_lga}. Overlapping points can hide records."
+                )
+            else:
+                st.caption(
+                    f"Located {len(map_df):,} of {len(inspect_df):,} selected crashes in {inspect_lga}. "
+                    "Investigate these locations alongside traffic and road-context data."
+                )
 
         else:
             st.info("No valid latitude/longitude records for this selected LGA.")
+    else:
+        st.info("Coordinates are unavailable for this selection. Use the area table to review the available records.")

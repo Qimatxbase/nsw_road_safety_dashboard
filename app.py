@@ -1,6 +1,9 @@
+from pathlib import Path
+
 import streamlit as st
 
 from utils import (
+    CSV_PATH,
     LGA_COL,
     SCHOOL_ZONE_LOCATION_COL,
     YEAR_COL,
@@ -24,9 +27,17 @@ st.set_page_config(
     layout="wide",
 )
 
+
+@st.cache_data(show_spinner="Preparing crash records…")
+def load_dashboard_data(csv_modified_ns: int | None):
+    # The file modification time is part of the cache key.
+    return load_data(export_filtered=False)
+
+
 render_css()
 
-df = load_data()
+data_file = Path(CSV_PATH)
+df = load_dashboard_data(data_file.stat().st_mtime_ns if data_file.exists() else None)
 filtered_df, scenario_reduction = apply_sidebar_filters(df)
 
 st.title("🚦 NSW Crash Risk Intelligence Dashboard")
@@ -59,6 +70,10 @@ k2.metric("Fatal crashes", format_int(fatal_count))
 k3.metric("Injury crashes", format_int(injury_count))
 k4.metric("LGAs analysed", format_int(lga_count))
 k5.metric("School-zone crashes", format_int(school_zone_count))
+
+if filtered_df.empty:
+    st.info("No crashes match these filters. Clear a selection or use Reset filters to widen the view.")
+    st.stop()
 
 st.divider()
 

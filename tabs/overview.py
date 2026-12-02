@@ -16,6 +16,15 @@ def render_overview_tab(filtered_df: pd.DataFrame) -> None:
         unsafe_allow_html=True,
     )
 
+    if filtered_df.empty:
+        st.info("No crash records match these filters. Broaden the selection to compare patterns.")
+        return
+
+    st.caption(
+        f"These charts describe {len(filtered_df):,} selected crash records. "
+        "Use the following views to explore where and when they occurred."
+    )
+
     c1, c2 = st.columns([1.15, 0.85])
 
     with c1:
@@ -53,6 +62,21 @@ def render_overview_tab(filtered_df: pd.DataFrame) -> None:
             fig_month.update_yaxes(automargin=True)
 
             st.plotly_chart(fig_month, use_container_width=True)
+            represented_months = int(monthly_df["crash_count"].gt(0).sum())
+            if represented_months == 0:
+                st.caption("No recognised month values are available for this selection.")
+            elif represented_months == 1:
+                month = monthly_df.loc[monthly_df["crash_count"].idxmax(), "month_label"]
+                st.caption(
+                    f"Only {month} is represented. Select multiple months to compare a trend. "
+                    "Zeros for other months can reflect the filters."
+                )
+            else:
+                peak = monthly_df.loc[monthly_df["crash_count"].idxmax()]
+                st.caption(
+                    f"{peak['month_label']} records {int(peak['crash_count']):,} crashes across "
+                    f"{represented_months} represented months. Explaining variation requires traffic and local context."
+                )
 
     with c2:
         if SEVERITY_COL in filtered_df.columns:
@@ -73,6 +97,17 @@ def render_overview_tab(filtered_df: pd.DataFrame) -> None:
             )
 
             st.plotly_chart(fig_sev, use_container_width=True)
+            leading = severity_df.iloc[0]
+            share = leading["crash_count"] / len(filtered_df) * 100
+            st.caption(
+                f"{leading[SEVERITY_COL]} accounts for {int(leading['crash_count']):,} records "
+                f"({share:.1f}%). "
+                + (
+                    "Only one outcome is represented. Select additional outcomes to compare their shares."
+                    if len(severity_df) == 1
+                    else "These shares describe recorded outcomes. Comparing crash likelihood requires exposure data."
+                )
+            )
 
     c3, c4 = st.columns(2)
 
@@ -107,6 +142,15 @@ def render_overview_tab(filtered_df: pd.DataFrame) -> None:
             )
 
             st.plotly_chart(fig_season, use_container_width=True)
+            leading = season_df.loc[season_df["crash_count"].idxmax()]
+            st.caption(
+                f"{leading['season']} contains {int(leading['crash_count']):,} selected crashes. "
+                + (
+                    "Only one season is represented. Broaden the month selection for comparison."
+                    if len(season_df) == 1
+                    else "Compare month coverage before interpreting seasonal differences."
+                )
+            )
 
     with c4:
         if TYPE_LOCATION_COL in filtered_df.columns:
@@ -132,3 +176,12 @@ def render_overview_tab(filtered_df: pd.DataFrame) -> None:
             )
 
             st.plotly_chart(fig_type, use_container_width=True)
+            leading = type_df.iloc[0]
+            st.caption(
+                f"{leading[TYPE_LOCATION_COL]} appears in {int(leading['crash_count']):,} selected records. "
+                + (
+                    "Only one location type is represented."
+                    if len(type_df) == 1
+                    else "Comparing risk by location type requires data on road use."
+                )
+            )

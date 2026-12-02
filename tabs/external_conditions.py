@@ -21,12 +21,16 @@ def render_external_conditions_tab(filtered_df: pd.DataFrame) -> None:
         unsafe_allow_html=True,
     )
 
+    if filtered_df.empty:
+        st.info("No crash records match these filters. Broaden the selection to compare conditions.")
+        return
+
     st.markdown(
         """
         <div class="warning-box">
         <b>Important interpretation:</b> These charts show conditions recorded during crashes.
-        They do not prove causation because the dataset does not include exposure data such as total traffic volume,
-        weather duration, or total road usage by condition.
+        Establishing cause or comparing risk requires exposure data such as traffic volume,
+        weather duration and road use by condition.
         </div>
         """,
         unsafe_allow_html=True,
@@ -62,55 +66,76 @@ def render_external_conditions_tab(filtered_df: pd.DataFrame) -> None:
         min_records=10,
     )
 
-    c1, c2 = st.columns([1, 1])
-
-    with c1:
-        fig_condition = px.bar(
-            condition_summary.sort_values("crash_count", ascending=True),
-            x="crash_count",
-            y=condition_choice,
-            orientation="h",
-            text="crash_count",
-            title=f"Crash count by {condition_choice.replace('_', ' ')}",
+    if condition_summary.empty:
+        st.info(
+            "No category has the 10 selected records needed for the condition-share comparison. "
+            "The charts below still show the available recorded conditions."
         )
+    else:
+        c1, c2 = st.columns([1, 1])
 
-        fig_condition.update_layout(
-            template="plotly_dark",
-            xaxis_title="Crash count",
-            yaxis_title=condition_choice.replace("_", " ").title(),
-            title_x=0.02,
-            height=520,
+        with c1:
+            fig_condition = px.bar(
+                condition_summary.sort_values("crash_count", ascending=True),
+                x="crash_count",
+                y=condition_choice,
+                orientation="h",
+                text="crash_count",
+                title=f"Crash count by {condition_choice.replace('_', ' ')}",
+            )
+
+            fig_condition.update_layout(
+                template="plotly_dark",
+                xaxis_title="Crash count",
+                yaxis_title=condition_choice.replace("_", " ").title(),
+                title_x=0.02,
+                height=520,
+            )
+
+            st.plotly_chart(fig_condition, use_container_width=True)
+            leading = condition_summary.loc[condition_summary["crash_count"].idxmax()]
+            st.caption(
+                f"{leading[condition_choice]} contains {int(leading['crash_count']):,} selected crashes. "
+                + (
+                    "Only one category meets the 10-record display threshold."
+                    if len(condition_summary) == 1
+                    else "Only categories with at least 10 records are shown."
+                )
+            )
+
+        with c2:
+            fig_rate = px.bar(
+                condition_summary.sort_values("casualty_rate_%", ascending=True),
+                x="casualty_rate_%",
+                y=condition_choice,
+                orientation="h",
+                text="casualty_rate_%",
+                title="Casualty share of recorded crashes",
+            )
+
+            fig_rate.update_layout(
+                template="plotly_dark",
+                xaxis_title="Casualty share (%)",
+                yaxis_title=condition_choice.replace("_", " ").title(),
+                title_x=0.02,
+                height=520,
+            )
+
+            st.plotly_chart(fig_rate, use_container_width=True)
+            leading = condition_summary.loc[condition_summary["casualty_rate_%"].idxmax()]
+            st.caption(
+                f"{leading[condition_choice]} has {leading['casualty_rate_%']:.1f}% fatal/injury crashes "
+                f"among {int(leading['crash_count']):,} records. Comparing crash likelihood requires exposure data."
+            )
+
+        st.markdown("#### External condition summary table")
+
+        st.dataframe(
+            condition_summary,
+            use_container_width=True,
+            hide_index=True,
         )
-
-        st.plotly_chart(fig_condition, use_container_width=True)
-
-    with c2:
-        fig_rate = px.bar(
-            condition_summary.sort_values("casualty_rate_%", ascending=True),
-            x="casualty_rate_%",
-            y=condition_choice,
-            orientation="h",
-            text="casualty_rate_%",
-            title="Casualty crash rate by condition",
-        )
-
-        fig_rate.update_layout(
-            template="plotly_dark",
-            xaxis_title="Casualty crash rate (%)",
-            yaxis_title=condition_choice.replace("_", " ").title(),
-            title_x=0.02,
-            height=520,
-        )
-
-        st.plotly_chart(fig_rate, use_container_width=True)
-
-    st.markdown("#### External condition summary table")
-
-    st.dataframe(
-        condition_summary,
-        use_container_width=True,
-        hide_index=True,
-    )
+        st.caption("Percentages use recorded crashes within each condition as the denominator. Categories below 10 records are omitted.")
 
     st.markdown("#### Quick comparison across main external factors")
 
@@ -151,3 +176,13 @@ def render_external_conditions_tab(filtered_df: pd.DataFrame) -> None:
                 )
 
                 st.plotly_chart(fig, use_container_width=True)
+                leading = temp.iloc[0]
+                share = leading["crash_count"] / len(filtered_df) * 100
+                st.caption(
+                    f"{leading[factor]} appears in {int(leading['crash_count']):,} selected records ({share:.1f}%). "
+                    + (
+                        "Only one value is represented."
+                        if len(temp) == 1
+                        else "Common conditions can reflect common road use."
+                    )
+                )
