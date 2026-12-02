@@ -69,7 +69,7 @@ tab_overview, tab_hotspot, tab_time, tab_external, tab_action = st.tabs(
     [
         "1. Overall crash overview",
         "2. Hotspots + school zones",
-        "3. Day and time risk",
+        "3. Day and time patterns",
         "4. External conditions",
         "5. Decision summary",
     ]

@@ -87,7 +87,7 @@ def render_crash_heatmap(filtered_df: pd.DataFrame) -> None:
 
 def render_time_risk_tab(filtered_df: pd.DataFrame) -> None:
     st.markdown(
-        '<div class="section-title">3. Day and time risk pattern</div>',
+        '<div class="section-title">3. Day and time patterns</div>',
         unsafe_allow_html=True,
     )
 
