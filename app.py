@@ -6,7 +6,6 @@ from utils import (
     CSV_PATH,
     LGA_COL,
     SCHOOL_ZONE_LOCATION_COL,
-    YEAR_COL,
     apply_sidebar_filters,
     format_int,
     is_yes_series,
@@ -41,18 +40,7 @@ df = load_dashboard_data(data_file.stat().st_mtime_ns if data_file.exists() else
 filtered_df, scenario_reduction = apply_sidebar_filters(df)
 
 st.title("🚦 NSW Crash Risk Intelligence Dashboard")
-st.subheader("2024 onward focus for Transport for NSW road safety decision-making")
-
-st.markdown(
-    """
-    <div class="insight-box">
-    <b>Purpose:</b> This dashboard focuses on 2024 onward crash records, then helps users inspect
-    overall crash burden, hotspot LGAs, high-risk times, school-zone exposure, and external road conditions.
-    Because the selected dataset mainly covers 2024, monthly and seasonal patterns are more useful than yearly trend charts.
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+st.caption("Explore recorded NSW crashes from 2024 onward.")
 
 total_crashes = len(filtered_df)
 fatal_count = int(filtered_df["is_fatal"].sum()) if "is_fatal" in filtered_df.columns else 0
@@ -101,12 +89,3 @@ with tab_external:
 
 with tab_action:
     render_decision_summary_tab(filtered_df, scenario_reduction)
-
-with st.expander("Developer check: filtered dataset and columns"):
-    st.write("Filtered shape:", filtered_df.shape)
-
-    if YEAR_COL in filtered_df.columns:
-        st.write("Years included:", sorted(filtered_df[YEAR_COL].dropna().unique().tolist()))
-
-    st.write(filtered_df.head())
-    st.write(filtered_df.columns.tolist())

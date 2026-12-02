@@ -411,10 +411,6 @@ def render_css() -> None:
             border-color: #f59e0b;
         }
 
-        .small-caption {
-            color: inherit;
-            font-size: 14px;
-        }
         </style>
         """,
         unsafe_allow_html=True,
