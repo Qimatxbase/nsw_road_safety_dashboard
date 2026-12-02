@@ -164,12 +164,16 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
             map_df = map_df.sample(3000, random_state=42)
 
         if not map_df.empty:
-            fig_map = px.scatter_mapbox(
+            fig_map = px.scatter_map(
                 map_df,
                 lat=LAT_COL,
                 lon=LON_COL,
                 color=SEVERITY_COL if SEVERITY_COL in map_df.columns else None,
                 hover_data=hover_cols,
+                center={
+                    "lat": float(map_df[LAT_COL].mean()),
+                    "lon": float(map_df[LON_COL].mean()),
+                },
                 zoom=9,
                 height=520,
                 title=f"Crash points in {inspect_lga}",
@@ -177,7 +181,7 @@ def render_hotspots_tab(filtered_df: pd.DataFrame) -> None:
 
             fig_map.update_layout(
                 template="plotly_dark",
-                mapbox_style="open-street-map",
+                map_style="open-street-map",
                 margin={"r": 0, "t": 45, "l": 0, "b": 0},
                 title_x=0.02,
             )
