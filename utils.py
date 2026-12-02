@@ -291,7 +291,9 @@ FILTER_FIELDS = (
 
 def clear_sidebar_filters() -> None:
     for field, _ in FILTER_FIELDS:
-        st.session_state.pop(f"crash_filter_{field}", None)
+        key = f"crash_filter_{field}"
+        if key in st.session_state:
+            st.session_state[key] = []
 
 
 def apply_sidebar_filters(df: pd.DataFrame) -> Tuple[pd.DataFrame, int]:
