@@ -1,5 +1,6 @@
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 
 from utils import (
@@ -11,6 +12,79 @@ from utils import (
 )
 
 
+TIMED_INTERVALS = [interval for interval in TIME_ORDER if interval != "Unknown"]
+START_HOURS = [interval[:2] for interval in TIMED_INTERVALS]
+
+
+def render_crash_heatmap(filtered_df: pd.DataFrame) -> None:
+    st.markdown("#### Crashes by weekday and hour")
+    counts = (
+        filtered_df.groupby([DAY_COL, TIME_COL], observed=True)
+        .size()
+        .unstack(fill_value=0)
+        .reindex(index=DAY_ORDER, columns=TIMED_INTERVALS, fill_value=0)
+    )
+    timed_count = int(counts.to_numpy().sum())
+    if not timed_count:
+        st.info("No selected crashes have both a recorded weekday and a two-hour interval.")
+        return
+
+    fig = go.Figure(
+        go.Heatmap(
+            x=TIMED_INTERVALS,
+            y=DAY_ORDER,
+            z=counts.to_numpy(),
+            zmin=0,
+            colorscale=[[0, "#eef5fc"], [0.5, "#afd2ee"], [1, "#639bd0"]],
+            showscale=False,
+            xgap=2,
+            ygap=2,
+            text=counts.astype(str).where(counts.ne(0), "").to_numpy(),
+            texttemplate="%{text}",
+            textfont=dict(color="#0f172a", size=12),
+            hovertemplate="<b>%{y}</b><br>%{x}<br>%{z:,} crashes<extra></extra>",
+        )
+    )
+    fig.update_layout(height=340, margin=dict(l=4, r=4, t=4, b=50))
+    fig.update_xaxes(
+        title="Start hour (24-hour clock)",
+        tickmode="array",
+        tickvals=TIMED_INTERVALS,
+        ticktext=START_HOURS,
+        tickangle=0,
+        showgrid=False,
+    )
+    fig.update_yaxes(
+        autorange="reversed",
+        tickmode="array",
+        tickvals=DAY_ORDER,
+        ticktext=[day[:3] for day in DAY_ORDER],
+        showgrid=False,
+    )
+
+    st.plotly_chart(fig, use_container_width=True)
+    st.caption("Darker cells show more recorded crashes. Hover over a cell to see the full interval.")
+    missing = len(filtered_df) - timed_count
+    if missing == 1:
+        st.caption("1 record has a missing or unrecognised weekday or time interval.")
+    elif missing:
+        st.caption(f"{missing:,} records have missing or unrecognised weekdays or time intervals.")
+
+    observed = counts.stack().loc[lambda values: values.gt(0)]
+    if len(observed) == 1:
+        st.caption("Only one weekday and time interval is represented. Widen the selection to compare periods.")
+    else:
+        peak = int(observed.max())
+        peak_count = int(observed.eq(peak).sum())
+        day, interval = observed.idxmax()
+        finding = (
+            f"{day}, {interval} has the highest count with {peak:,} crashes."
+            if peak_count == 1
+            else f"The highest count is {peak:,} crashes, shared by {peak_count} cells."
+        )
+        st.caption(f"{finding} Compare traffic volumes for the same periods to assess risk.")
+
+
 def render_time_risk_tab(filtered_df: pd.DataFrame) -> None:
     st.markdown(
         '<div class="section-title">3. Day and time risk pattern</div>',
@@ -20,6 +94,9 @@ def render_time_risk_tab(filtered_df: pd.DataFrame) -> None:
     if filtered_df.empty:
         st.info("No crash records match these filters. Broaden the selection to explore timing.")
         return
+
+    if DAY_COL in filtered_df.columns and TIME_COL in filtered_df.columns:
+        render_crash_heatmap(filtered_df)
 
     c1, c2 = st.columns(2)
 
@@ -88,15 +165,18 @@ def render_time_risk_tab(filtered_df: pd.DataFrame) -> None:
 
             fig_time.update_layout(
                 template="plotly_dark",
-                xaxis_title="Two-hour interval",
+                xaxis_title="Start hour (24-hour clock)",
                 yaxis_title="Crash count",
                 title_x=0.02,
-                height=520,
-                margin=dict(l=10, r=10, t=60, b=150),
+                height=460,
+                margin=dict(l=10, r=10, t=60, b=50),
             )
 
             fig_time.update_xaxes(
-                tickangle=45,
+                tickmode="array",
+                tickvals=TIME_ORDER,
+                ticktext=[*START_HOURS, "N/A"],
+                tickangle=0,
                 automargin=True,
             )
 
@@ -113,111 +193,47 @@ def render_time_risk_tab(filtered_df: pd.DataFrame) -> None:
                 )
             )
 
-    c3, c4 = st.columns([1.15, 0.85])
+    if "time_band" in filtered_df.columns:
+        band_df = make_count_df(filtered_df, "time_band")
 
-    with c3:
-        if DAY_COL in filtered_df.columns and TIME_COL in filtered_df.columns:
-            heat_df = (
-                filtered_df.groupby([DAY_COL, TIME_COL])
-                .size()
-                .reset_index(name="crash_count")
+        fig_band = px.bar(
+            band_df,
+            x="crash_count",
+            y="time_band",
+            orientation="h",
+            text="crash_count",
+            title="Crash count by policy time band",
+        )
+
+        fig_band.update_layout(
+            template="plotly_dark",
+            yaxis=dict(autorange="reversed"),
+            xaxis_title="Crash count",
+            yaxis_title="Time band",
+            title_x=0.02,
+            height=420,
+        )
+
+        st.plotly_chart(fig_band, use_container_width=True)
+        leading = band_df.iloc[0]
+        st.caption(
+            f"{leading['time_band']} contains {int(leading['crash_count']):,} selected crashes. "
+            + (
+                "Only one band is represented."
+                if len(band_df) == 1
+                else "Band durations vary. Comparing risk requires matched exposure data."
             )
+        )
 
-            heat_df[DAY_COL] = pd.Categorical(
-                heat_df[DAY_COL],
-                categories=DAY_ORDER,
-                ordered=True,
-            )
+        peak_count = int(filtered_df["is_peak_commute"].sum())
+        peak_share = peak_count / len(filtered_df) * 100 if len(filtered_df) else 0
 
-            heat_df[TIME_COL] = pd.Categorical(
-                heat_df[TIME_COL],
-                categories=TIME_ORDER,
-                ordered=True,
-            )
-
-            heat_pivot = heat_df.pivot(
-                index=DAY_COL,
-                columns=TIME_COL,
-                values="crash_count",
-            ).reindex(DAY_ORDER)
-
-            fig_heat = px.imshow(
-                heat_pivot,
-                text_auto=True,
-                aspect="auto",
-                title="Crash concentration heatmap: day × time interval",
-            )
-
-            fig_heat.update_layout(
-                template="plotly_dark",
-                xaxis_title="Time interval",
-                yaxis_title="Day of week",
-                title_x=0.02,
-                height=520,
-                margin=dict(l=10, r=10, t=60, b=150),
-            )
-
-            fig_heat.update_xaxes(
-                tickangle=45,
-                automargin=True,
-            )
-
-            fig_heat.update_yaxes(automargin=True)
-
-            st.plotly_chart(fig_heat, use_container_width=True)
-            if len(heat_df) == 1:
-                st.caption(
-                    "Only one day/time combination is represented. A wider selection is needed to identify repeated concentration."
-                )
-            elif not heat_df.empty:
-                leading = heat_df.loc[heat_df["crash_count"].idxmax()]
-                st.caption(
-                    f"{leading[DAY_COL]}, {leading[TIME_COL]} has {int(leading['crash_count']):,} selected crashes. "
-                    "Use this combination as a starting point for checks using traffic volumes."
-                )
-
-    with c4:
-        if "time_band" in filtered_df.columns:
-            band_df = make_count_df(filtered_df, "time_band")
-
-            fig_band = px.bar(
-                band_df,
-                x="crash_count",
-                y="time_band",
-                orientation="h",
-                text="crash_count",
-                title="Crash count by policy time band",
-            )
-
-            fig_band.update_layout(
-                template="plotly_dark",
-                yaxis=dict(autorange="reversed"),
-                xaxis_title="Crash count",
-                yaxis_title="Time band",
-                title_x=0.02,
-                height=420,
-            )
-
-            st.plotly_chart(fig_band, use_container_width=True)
-            leading = band_df.iloc[0]
-            st.caption(
-                f"{leading['time_band']} contains {int(leading['crash_count']):,} selected crashes. "
-                + (
-                    "Only one band is represented."
-                    if len(band_df) == 1
-                    else "Band durations vary. Comparing risk requires matched exposure data."
-                )
-            )
-
-            peak_count = int(filtered_df["is_peak_commute"].sum())
-            peak_share = peak_count / len(filtered_df) * 100 if len(filtered_df) else 0
-
-            st.markdown(
-                f"""
-                <div class="insight-box">
-                <b>Peak-hour check:</b> {peak_count:,} crashes ({peak_share:.1f}%) occurred in broad commute/school peak windows
-                based on 06:00-09:59 and 16:00-19:59 intervals. Compare these counts with traffic volumes before drawing conclusions about risk.
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
+        st.markdown(
+            f"""
+            <div class="insight-box">
+            <b>Peak-hour check:</b> {peak_count:,} crashes ({peak_share:.1f}%) occurred in broad commute/school peak windows
+            based on 06:00-09:59 and 16:00-19:59 intervals. Compare these counts with traffic volumes before drawing conclusions about risk.
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
